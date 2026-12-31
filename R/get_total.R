@@ -32,49 +32,38 @@ get_total <- function(fitted_model) {
   # Get expanded estimates for unobserved effort
   expanded_estimates <- get_expanded(fitted_model)
 
-  # Check if multi-stream mode
-  if(fitted_model$multi_stream) {
-    # Multi-stream: expanded_estimates is by year
-    # Calculate observed takes by year
-    time_values <- unique(fitted_model$data[[fitted_model$time]])
-    time_values <- sort(time_values)
-    n_year <- length(time_values)
+  # y_new / y_new_real have one column per calendar time step -- n_year in
+  # fitting.R, which is length(seq(min(time), max(time))) -- and not one column
+  # per row of data. Aggregate the observed takes onto the same time steps.
+  observed_by_time <- obs_takes_by_time(fitted_model,
+                                        ncol(expanded_estimates))
 
-    obs_by_year <- rep(0, n_year)
-
-    # Add Observer takes
-    for(i in 1:nrow(fitted_model$data)) {
-      t_idx <- which(time_values == fitted_model$data[[fitted_model$time]][i])
-      obs_by_year[t_idx] <- obs_by_year[t_idx] + fitted_model$data[[fitted_model$events]][i]
-    }
-
-    # Add EM takes if present
-    if(!is.null(fitted_model$stream_info$takes_em)) {
-      for(i in 1:nrow(fitted_model$data)) {
-        t_idx <- which(time_values == fitted_model$data[[fitted_model$time]][i])
-        obs_by_year[t_idx] <- obs_by_year[t_idx] + fitted_model$data[[fitted_model$stream_info$takes_em]][i]
-      }
-    }
-
-    # Add Both takes if present
-    if(!is.null(fitted_model$stream_info$takes_both)) {
-      for(i in 1:nrow(fitted_model$data)) {
-        t_idx <- which(time_values == fitted_model$data[[fitted_model$time]][i])
-        obs_by_year[t_idx] <- obs_by_year[t_idx] + fitted_model$data[[fitted_model$stream_info$takes_both]][i]
-      }
-    }
-
-    # Add observed to expanded (vectorized)
-    total_estimates <- sweep(expanded_estimates, 2, obs_by_year, "+")
-
-  } else {
-    # Single-stream: expanded_estimates is by observation
-    # Get observed events
-    observed_events <- fitted_model$data[[fitted_model$events]]
-
-    # Vectorized addition using sweep()
-    total_estimates <- sweep(expanded_estimates, 2, observed_events, "+")
-  }
+  total_estimates <- sweep(expanded_estimates, 2, observed_by_time, "+")
 
   return(total_estimates)
+}
+
+# Total observed takes per calendar time step, summed over every data stream.
+# n_time is the number of time steps the Stan model returned. Time steps with no
+# rows in the data get zero. Indexing follows fitting.R: time - min(time) + 1.
+obs_takes_by_time <- function(fitted_model, n_time) {
+  d <- fitted_model$data
+  time_values <- d[[fitted_model$time]]
+  time_idx <- time_values - min(time_values) + 1
+
+  streams <- fitted_model$events
+  if (isTRUE(fitted_model$multi_stream)) {
+    streams <- c(streams,
+                 fitted_model$stream_info$takes_em,
+                 fitted_model$stream_info$takes_both)
+  }
+
+  obs_by_time <- rep(0, n_time)
+  for (stream in streams) {
+    for (i in seq_len(nrow(d))) {
+      obs_by_time[time_idx[i]] <- obs_by_time[time_idx[i]] + d[[stream]][i]
+    }
+  }
+
+  return(obs_by_time)
 }

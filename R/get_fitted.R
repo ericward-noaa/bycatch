@@ -39,9 +39,9 @@ get_fitted <- function(fitted_model, alpha = 0.05) {
       }
     }
 
-    # Get unique time values
-    time_values <- unique(fitted_model$data[[fitted_model$time]])
-    time_values <- sort(time_values)
+    # One row per calendar time step, matching the columns of lambda_base
+    time_values <- seq(min(fitted_model$data[[fitted_model$time]]),
+                       max(fitted_model$data[[fitted_model$time]]))
 
     # Create data frame by year
     df <- data.frame(
@@ -51,30 +51,8 @@ get_fitted <- function(fitted_model, alpha = 0.05) {
       "high" = apply(lambda_base, 2, quantile, 1-alpha/2)
     )
 
-    # Add observed takes (sum across streams for each year)
-    obs_by_year <- rep(0, length(time_values))
-    for(i in 1:nrow(fitted_model$data)) {
-      t_idx <- which(time_values == fitted_model$data[[fitted_model$time]][i])
-      obs_by_year[t_idx] <- obs_by_year[t_idx] + fitted_model$data[[fitted_model$events]][i]
-    }
-
-    # Add EM if present
-    if(!is.null(fitted_model$stream_info$takes_em)) {
-      for(i in 1:nrow(fitted_model$data)) {
-        t_idx <- which(time_values == fitted_model$data[[fitted_model$time]][i])
-        obs_by_year[t_idx] <- obs_by_year[t_idx] + fitted_model$data[[fitted_model$stream_info$takes_em]][i]
-      }
-    }
-
-    # Add Both if present
-    if(!is.null(fitted_model$stream_info$takes_both)) {
-      for(i in 1:nrow(fitted_model$data)) {
-        t_idx <- which(time_values == fitted_model$data[[fitted_model$time]][i])
-        obs_by_year[t_idx] <- obs_by_year[t_idx] + fitted_model$data[[fitted_model$stream_info$takes_both]][i]
-      }
-    }
-
-    df$obs <- obs_by_year
+    # Observed takes, summed across streams, on those same time steps
+    df$obs <- obs_takes_by_time(fitted_model, length(time_values))
 
   } else {
     # Single-stream mode (original code)
